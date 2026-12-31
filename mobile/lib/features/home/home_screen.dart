@@ -29,6 +29,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Expense> _expenses = [];
   Map<String, dynamic> _stats = {};
   String? _currency, _error;
+  String? _category; // filters the recent list
   bool _busy = false; // a user flow is open; shared content waits
   bool _parsing = false;
   int _request = 0;
@@ -170,7 +171,10 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         if (saved == true && mounted) {
           final date = DateTime.tryParse(drafts.first.createdAt?.substring(0, 10) ?? '') ?? DateTime.now();
-          setState(() => _month = DateTime(date.year, date.month));
+          setState(() {
+            _month = DateTime(date.year, date.month);
+            _category = null;
+          });
           await _load();
         }
         return;
@@ -231,6 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _month = DateTime(_month.year, _month.month + months);
       _expenses = [];
       _stats = {};
+      _category = null;
     });
     _load();
   }
@@ -241,6 +246,12 @@ class _HomeScreenState extends State<HomeScreen> {
         ? _currency!
         : (currencies.contains('UZS') || currencies.isEmpty ? 'UZS' : currencies.first);
     final title = Theme.of(context).textTheme.titleMedium;
+    // Drop the filter if its category is gone, e.g. after deleting its last expense.
+    final categories = (_stats[selected]?['categories'] as List?) ?? const [];
+    final filter = categories.any((c) => c['category'] == _category) ? _category : null;
+    final visible = filter == null
+        ? _expenses
+        : _expenses.where((e) => e.category == filter && e.currency == selected).toList();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -288,18 +299,34 @@ class _HomeScreenState extends State<HomeScreen> {
                   ChoiceChip(
                     label: Text(c),
                     selected: c == selected,
-                    onSelected: (_) => setState(() => _currency = c),
+                    onSelected: (_) => setState(() {
+                      _currency = c;
+                      _category = null;
+                    }),
                   ),
               ],
             ),
           if (_stats[selected] != null)
-            CategoryChart(categories: _stats[selected]['categories'] as List, currency: selected),
+            CategoryChart(
+              categories: categories,
+              currency: selected,
+              selected: filter,
+              onTap: (c) => setState(() => _category = c == filter ? null : c),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(context.t('recent'), style: title),
           ),
+          if (filter != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: InputChip(
+                label: Text(context.t('cat.$filter')),
+                onDeleted: () => setState(() => _category = null),
+              ),
+            ),
           if (_expenses.isEmpty && _error == null) Center(child: Text(context.t('empty'))),
-          for (final e in _expenses)
+          for (final e in visible)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(backgroundColor: categoryColors[e.category], radius: 8),

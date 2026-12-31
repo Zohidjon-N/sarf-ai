@@ -74,8 +74,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 12),
         FilledButton(onPressed: _testing ? null : _test, child: Text(context.t('test'))),
-        const SizedBox(height: 24),
-        Text(context.t('privacy'), style: Theme.of(context).textTheme.bodySmall),
       ],
     ),
   );

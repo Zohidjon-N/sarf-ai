@@ -20,6 +20,7 @@ class SarfApp extends StatelessWidget {
     listenable: settings,
     builder: (_, __) => MaterialApp(
       title: 'Sarf AI',
+      debugShowCheckedModeBanner: false,
       theme: appTheme(Brightness.light),
       darkTheme: appTheme(Brightness.dark),
       locale: Locale(settings.language),

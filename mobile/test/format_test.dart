@@ -6,6 +6,12 @@ void main() {
     expect(money(1234567, 'UZS'), '1 234 567 UZS');
     expect(money(12.5, 'USD'), '12.50 USD');
   });
+  test('percent', () {
+    expect(percent(988, 1000), '98.8%');
+    expect(percent(1, 100000), '<0.1%');
+    expect(percent(99999, 100000), '>99.9%');
+    expect(percent(5, 5), '100.0%');
+  });
   test('parseAmount', () {
     expect(parseAmount('45 000'), 45000);
     expect(parseAmount('45,000'), 45000);
