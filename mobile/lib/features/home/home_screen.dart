@@ -14,6 +14,7 @@ import '../capture/capture.dart';
 import '../confirm/confirm_screen.dart';
 import '../confirm/expense_dialog.dart';
 import '../settings/settings_screen.dart';
+import 'category_chart.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.settings});
