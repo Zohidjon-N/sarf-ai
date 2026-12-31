@@ -1,0 +1,38 @@
+name: Build Sarf AI APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Run setup.sh and build APK
+        working-directory: mobile
+        run: |
+          chmod +x setup.sh
+          ./setup.sh
+          flutter build apk --debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sarf-ai-debug-apk
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
