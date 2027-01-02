@@ -1,4 +1,6 @@
-"""SQLite storage. Money is stored as integer minor units (tiyin/cents) to avoid float drift."""
+"""SQLite (local) & PostgreSQL (Neon) storage.
+Money is stored as integer minor units (tiyin/cents) to avoid float drift.
+"""
 import json
 import os
 import sqlite3
@@ -8,41 +10,83 @@ from datetime import datetime, timedelta, timezone
 TZ = timezone(timedelta(hours=5))  # Uzbekistan, no DST
 
 
+def _pg_url():
+    url = os.getenv("DATABASE_URL", "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url or None
+
+
+IS_PG = _pg_url() is not None
+
+
+class _Conn:
+    """Thin wrapper so the same '?' queries work on both SQLite and PostgreSQL."""
+
+    def __init__(self, raw, is_pg):
+        self._raw = raw
+        self._is_pg = is_pg
+
+    def _sql(self, sql):
+        return sql.replace("?", "%s") if self._is_pg else sql
+
+    def execute(self, sql, params=()):
+        cur = self._raw.cursor()
+        cur.execute(self._sql(sql), params)
+        return cur
+
+
 @contextmanager
 def connect():
-    conn = sqlite3.connect(os.getenv("DB_PATH", "sarf.db"))
-    conn.row_factory = sqlite3.Row
-    try:
-        with conn:  # commit on success, rollback on error
-            yield conn
-    finally:
-        conn.close()
+    url = _pg_url()
+    if url:
+        import psycopg
+        from psycopg.rows import dict_row
+
+        raw = psycopg.connect(url, row_factory=dict_row)
+        try:
+            with raw:
+                yield _Conn(raw, True)
+        finally:
+            raw.close()
+    else:
+        raw = sqlite3.connect(os.getenv("DB_PATH", "sarf.db"))
+        raw.row_factory = sqlite3.Row
+        try:
+            with raw:  # commit on success, rollback on error
+                yield _Conn(raw, False)
+        finally:
+            raw.close()
 
 
 def init_db():
+    pk = "SERIAL PRIMARY KEY" if IS_PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with connect() as c:
-        c.execute("""CREATE TABLE IF NOT EXISTS expenses (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+        c.execute(f"""CREATE TABLE IF NOT EXISTS users (
+            id {pk},
+            google_sub TEXT NOT NULL UNIQUE,
+            email TEXT NOT NULL,
+            name TEXT NOT NULL)""")
+        c.execute(f"""CREATE TABLE IF NOT EXISTS expenses (
+            id {pk},
             amount INTEGER NOT NULL CHECK (amount > 0),
             currency TEXT NOT NULL,
             category TEXT NOT NULL,
             note TEXT NOT NULL DEFAULT '',
             source TEXT NOT NULL,
-            created_at TEXT NOT NULL)""")
+            created_at TEXT NOT NULL,
+            user_id INTEGER REFERENCES users(id),
+            guest_id TEXT NOT NULL DEFAULT '')""")
         c.execute("CREATE INDEX IF NOT EXISTS ix_created ON expenses(created_at)")
-        c.execute("""CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            google_sub TEXT NOT NULL UNIQUE,
-            email TEXT NOT NULL,
-            name TEXT NOT NULL)""")
         c.execute("""CREATE TABLE IF NOT EXISTS budgets (
             user_id INTEGER PRIMARY KEY REFERENCES users(id),
             data TEXT NOT NULL)""")
-        columns = {r["name"] for r in c.execute("PRAGMA table_info(expenses)")}
-        if "user_id" not in columns:  # upgrade a v0.1 database
-            c.execute("ALTER TABLE expenses ADD COLUMN user_id INTEGER REFERENCES users(id)")
-            c.execute("ALTER TABLE expenses ADD COLUMN guest_id TEXT NOT NULL DEFAULT ''")
-            c.execute("UPDATE expenses SET guest_id = 'legacy'")
+        if not IS_PG:
+            columns = {r["name"] for r in c.execute("PRAGMA table_info(expenses)")}
+            if "user_id" not in columns:  # upgrade a v0.1 SQLite database
+                c.execute("ALTER TABLE expenses ADD COLUMN user_id INTEGER REFERENCES users(id)")
+                c.execute("ALTER TABLE expenses ADD COLUMN guest_id TEXT NOT NULL DEFAULT ''")
+                c.execute("UPDATE expenses SET guest_id = 'legacy'")
         c.execute("CREATE INDEX IF NOT EXISTS ix_owner ON expenses(user_id, guest_id, created_at)")
 
 
@@ -63,7 +107,8 @@ def find_user(sub):
 def delete_account(user_id):
     """Removes everything the account owns in one transaction: all of it or nothing."""
     with connect() as c:
-        c.execute("PRAGMA secure_delete = ON")  # overwrite freed pages
+        if not IS_PG:
+            c.execute("PRAGMA secure_delete = ON")  # overwrite freed pages
         c.execute("DELETE FROM expenses WHERE user_id=?", (user_id,))
         c.execute("DELETE FROM budgets WHERE user_id=?", (user_id,))
         c.execute("DELETE FROM users WHERE id=?", (user_id,))
@@ -110,14 +155,29 @@ def month_range(month):
 
 def add_expenses(owner, items):
     """Insert all items in one transaction and return the saved rows."""
+    out = []
     with connect() as c:
-        ids = [c.execute(
-            """INSERT INTO expenses (amount,currency,category,note,source,created_at,user_id,guest_id)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (round(i["amount"] * 100), i["currency"], i["category"], i["note"],
-             i["source"], i.get("created_at") or now_iso(), owner.user_id,
-             "" if owner.user_id is not None else owner.guest_id)).lastrowid for i in items]
-        return [_row(c.execute("SELECT * FROM expenses WHERE id=?", (x,)).fetchone()) for x in ids]
+        for i in items:
+            params = (
+                round(i["amount"] * 100), i["currency"], i["category"], i["note"],
+                i["source"], i.get("created_at") or now_iso(), owner.user_id,
+                "" if owner.user_id is not None else owner.guest_id,
+            )
+            if IS_PG:
+                row = c.execute(
+                    """INSERT INTO expenses (amount,currency,category,note,source,created_at,user_id,guest_id)
+                       VALUES (?,?,?,?,?,?,?,?) RETURNING *""",
+                    params,
+                ).fetchone()
+                out.append(_row(row))
+            else:
+                new_id = c.execute(
+                    """INSERT INTO expenses (amount,currency,category,note,source,created_at,user_id,guest_id)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    params,
+                ).lastrowid
+                out.append(_row(c.execute("SELECT * FROM expenses WHERE id=?", (new_id,)).fetchone()))
+    return out
 
 
 def list_expenses(owner, month=None, limit=100, offset=0):
