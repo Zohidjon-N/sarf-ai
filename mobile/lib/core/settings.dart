@@ -53,8 +53,8 @@ class AppSettings extends ChangeNotifier {
 
   String get language => _prefs.getString('language') ?? 'uz';
   // Works on a USB phone or emulator after: adb reverse tcp:8000 tcp:8000
-  String get apiUrl => _prefs.getString('apiUrl') ?? 'http://127.0.0.1:8000';
-  String get token => _prefs.getString('token') ?? '';
+  String get apiUrl => _prefs.getString('apiUrl') ?? 'https://nojdihoz-sarf-ai.hf.space';
+  String get token => _prefs.getString('token') ?? 'Zohidjon27@uzcoer';
 
   Future<void> setLanguage(String value) async {
     await _prefs.setString('language', value);
