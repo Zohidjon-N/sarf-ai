@@ -5,6 +5,7 @@ import 'core/i18n.dart';
 import 'core/settings.dart';
 import 'core/theme.dart';
 import 'features/home/home_screen.dart';
+import 'features/onboarding/welcome_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +27,7 @@ class SarfApp extends StatelessWidget {
       locale: Locale(settings.language),
       supportedLocales: const [Locale('uz'), Locale('ru'), Locale('en')],
       localizationsDelegates: const [I18nDelegate(), ...GlobalMaterialLocalizations.delegates],
-      home: HomeScreen(settings: settings),
+      home: settings.onboardingSeen ? HomeScreen(settings: settings) : WelcomeScreen(settings: settings),
     ),
   );
 }

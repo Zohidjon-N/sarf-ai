@@ -13,7 +13,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 import ai_service
 import database as db
-from auth import Owner, auth_enabled, current_owner
+from auth import Owner, auth_enabled, current_owner, registering_owner
 
 load_dotenv()
 MAX_BYTES = 10 * 1024 * 1024
@@ -176,9 +176,18 @@ def spent(day: str = Query(pattern=r"^20\d\d-\d\d-\d\d$"), year: int = Query(ge=
 
 
 @api.get("/me")
-def me(owner: Owner = Depends(current_owner)):
+def me(owner: Owner = Depends(registering_owner)):
     user = {"email": owner.email, "name": owner.name} if owner.user_id is not None else None
     return {"auth_enabled": auth_enabled(), "user": user}
+
+
+@api.delete("/me")
+def delete_me(owner: Owner = Depends(registering_owner)):
+    # Registering first makes a retry after a lost reply succeed instead of failing.
+    if owner.user_id is None:
+        raise HTTPException(401, "Invalid Google token")
+    db.delete_account(owner.user_id)
+    return {"deleted": True}
 
 
 @api.post("/account/claim")

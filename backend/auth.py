@@ -23,6 +23,16 @@ def auth_enabled() -> bool:
 
 
 def current_owner(authorization: str = Header(""), x_device_id: str = Header("")) -> Owner:
+    """For data endpoints. Never creates an account, so a deleted one cannot come back by accident."""
+    return _owner(authorization, x_device_id, register=False)
+
+
+def registering_owner(authorization: str = Header(""), x_device_id: str = Header("")) -> Owner:
+    """For /me, which the app calls when the user signs in: creates the account if needed."""
+    return _owner(authorization, x_device_id, register=True)
+
+
+def _owner(authorization: str, x_device_id: str, register: bool) -> Owner:
     guest_id = x_device_id if re.fullmatch(r"[A-Za-z0-9-]{16,64}", x_device_id) else ""
     # Without GOOGLE_CLIENT_ID the server is guest-only and ignores Authorization.
     if authorization and auth_enabled():
@@ -38,7 +48,10 @@ def current_owner(authorization: str = Header(""), x_device_id: str = Header("")
             # Never fall back to guest here: data would be saved in the wrong place.
             raise HTTPException(401, "Invalid Google token")
         email, name = claims.get("email", ""), claims.get("name", "")
-        return Owner(db.upsert_user(claims["sub"], email, name), guest_id, email, name)
+        user_id = db.upsert_user(claims["sub"], email, name) if register else db.find_user(claims["sub"])
+        if user_id is None:
+            raise HTTPException(401, "Google account not registered. Sign in again.")
+        return Owner(user_id, guest_id, email, name)
     if guest_id:
         db.adopt_legacy(guest_id)
     return Owner(None, guest_id)

@@ -85,5 +85,11 @@
  "budgetLeft": "{n} qoldi",
  "budgetOver": "{n} oshib ketdi",
  "limitHint": "Bo‘sh maydon — limit yo‘q.",
- "clear": "O‘chirish"
+ "clear": "O‘chirish",
+ "tagline": "Xarajatlaringizni yozing yoki ayting — qolganini AI bajaradi.",
+ "guest": "Mehmon sifatida davom etish",
+ "deleteAccount": "Akkauntni o‘chirish",
+ "deleteAccountAsk": "Akkaunt butunlay o‘chirilsinmi?",
+ "deleteAccountWarning": "Serverdagi barcha xarajatlaringiz va limitlaringiz butunlay o‘chiriladi. Buni ortga qaytarib bo‘lmaydi.",
+ "accountDeleted": "Akkaunt o‘chirildi"
 }

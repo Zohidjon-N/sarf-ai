@@ -85,5 +85,11 @@
  "budgetLeft": "{n} left",
  "budgetOver": "{n} over",
  "limitHint": "An empty field means no limit.",
- "clear": "Clear"
+ "clear": "Clear",
+ "tagline": "Type or say what you spent, and AI does the rest.",
+ "guest": "Continue as guest",
+ "deleteAccount": "Delete account",
+ "deleteAccountAsk": "Permanently delete your account?",
+ "deleteAccountWarning": "All your cloud expenses and budgets will be permanently deleted. This cannot be undone.",
+ "accountDeleted": "Your account was deleted"
 }

@@ -97,6 +97,8 @@ class ApiClient {
   Future<Map<String, dynamic>> me() async =>
       await _send((u) => _json('GET', u('/me')), signingIn: true) as Map<String, dynamic>;
 
+  Future<void> deleteAccount() => _send((u) => _json('DELETE', u('/me')));
+
   /// Moves this device's guest expenses into the signed-in account.
   Future<void> claim() => _send((u) => _json('POST', u('/account/claim')));
 

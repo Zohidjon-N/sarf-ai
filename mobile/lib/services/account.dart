@@ -31,6 +31,16 @@ class AccountService {
     return account;
   }
 
+  /// After the server has deleted the account: drop its local cache and Google's app grant.
+  Future<void> forgetDeletedAccount() async {
+    await settings.remove('budgets:${settings.email}');
+    try {
+      await _ensureInit();
+      await GoogleSignIn.instance.disconnect();
+    } catch (_) {} // the server data is already gone
+    await signOut();
+  }
+
   Future<void> signOut() async {
     _token = null;
     await settings.setAccount(null, null);

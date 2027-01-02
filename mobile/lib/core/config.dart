@@ -1,9 +1,9 @@
 /// Build-time configuration, set with --dart-define=NAME=value.
 abstract final class AppConfig {
-  /// Replace with your real policy before publishing.
+  /// docs/privacy-policy.html, served by GitHub Pages.
   static const privacyPolicyUrl = String.fromEnvironment(
     'PRIVACY_POLICY_URL',
-    defaultValue: 'https://example.com/privacy',
+    defaultValue: 'https://zohidjon-n.github.io/sarf-ai/privacy-policy.html',
   );
 
   /// OAuth *Web application* client ID (same value as the backend's GOOGLE_CLIENT_ID).

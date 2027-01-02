@@ -54,6 +54,21 @@ def upsert_user(sub, email, name):
         return c.execute("SELECT id FROM users WHERE google_sub=?", (sub,)).fetchone()["id"]
 
 
+def find_user(sub):
+    with connect() as c:
+        r = c.execute("SELECT id FROM users WHERE google_sub=?", (sub,)).fetchone()
+    return r["id"] if r else None
+
+
+def delete_account(user_id):
+    """Removes everything the account owns in one transaction: all of it or nothing."""
+    with connect() as c:
+        c.execute("PRAGMA secure_delete = ON")  # overwrite freed pages
+        c.execute("DELETE FROM expenses WHERE user_id=?", (user_id,))
+        c.execute("DELETE FROM budgets WHERE user_id=?", (user_id,))
+        c.execute("DELETE FROM users WHERE id=?", (user_id,))
+
+
 def adopt_legacy(guest_id):
     """Rows saved before v1.1 go to the first app install that connects."""
     with connect() as c:
@@ -176,3 +191,17 @@ def spent(owner, day, year):
                              (*args, value)).fetchall()
             out[key] = {r["currency"]: r["total"] / 100 for r in rows}
     return out
+
+
+if __name__ == "__main__":
+    # For deletion requests received by email: python database.py delete-account someone@gmail.com
+    import sys
+
+    if len(sys.argv) != 3 or sys.argv[1] != "delete-account":
+        sys.exit("Usage: python database.py delete-account EMAIL")
+    init_db()
+    with connect() as conn:
+        ids = [r["id"] for r in conn.execute("SELECT id FROM users WHERE lower(email)=lower(?)", (sys.argv[2],))]
+    for user_id in ids:
+        delete_account(user_id)
+    print(f"Deleted {len(ids)} account(s)")

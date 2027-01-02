@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/settings.dart';
 import '../../services/account.dart';
+import '../account/sign_in.dart';
 
 class AccountSection extends StatefulWidget {
   const AccountSection({super.key, required this.settings, required this.api});
@@ -23,42 +23,42 @@ class _AccountSectionState extends State<AccountSection> {
 
   Future<void> _signIn() async {
     setState(() => _busy = true);
-    final account = widget.api.account;
+    await signInWithGoogle(context, widget.api);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _deleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(context.t('deleteAccountAsk')),
+        content: Text(context.t('deleteAccountWarning')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.t('cancel'))),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.t('deleteAccount')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
     try {
-      final user = await account.signIn();
-      final me = await widget.api.me();
-      if (me['auth_enabled'] != true) {
-        await account.signOut();
-        _snack('authDisabled');
-      } else {
-        await widget.settings.setAccount(user.email, user.displayName ?? user.email);
-        if (mounted && await _askMove()) await widget.api.claim();
-      }
-    } on GoogleSignInException catch (_) {
-      // Android also reports setup mistakes (wrong SHA-1 or client ID) as "canceled".
-      _snack('errSignIn');
+      await widget.api.deleteAccount();
+      await widget.api.account.forgetDeletedAccount();
+      _snack('accountDeleted');
     } on ApiException catch (e) {
-      // If only moving failed, the user stays signed in.
-      if (widget.settings.email == null) await account.signOut();
       _snack(e.key);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
-
-  Future<bool> _askMove() async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('moveTitle')),
-          content: Text(context.t('moveBody')),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.t('notNow'))),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.t('move'))),
-          ],
-        ),
-      ) ??
-      false;
 
   Future<void> _signOut() async {
     setState(() => _busy = true);
@@ -82,6 +82,12 @@ class _AccountSectionState extends State<AccountSection> {
             subtitle: Text(email),
           ),
           OutlinedButton(onPressed: _busy ? null : _signOut, child: Text(context.t('signOut'))),
+          TextButton.icon(
+            onPressed: _busy ? null : _deleteAccount,
+            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            icon: const Icon(Icons.delete_forever),
+            label: Text(context.t('deleteAccount')),
+          ),
         ] else ...[
           Text(context.t(AccountService.configured ? 'guestNote' : 'notConfigured')),
           const SizedBox(height: 8),

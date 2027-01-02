@@ -65,6 +65,9 @@ with TestClient(app, headers={"X-App-Token": "t"}) as c:
 
     os.environ["GOOGLE_CLIENT_ID"] = "test-client"
     ann, bob = {**DEV_A, **bearer("ann")}, bearer("bob")
+    assert c.get("/api/expenses", headers=ann).status_code == 401  # not registered yet
+    assert c.get("/api/me", headers=ann).status_code == 200
+    assert c.get("/api/me", headers=bob).status_code == 200
     assert c.get("/api/expenses", headers=bearer("junk")).status_code == 401
     assert count(ann) == 0
     assert c.post("/api/account/claim", headers=DEV_A).status_code == 401
@@ -91,4 +94,27 @@ with TestClient(app, headers={"X-App-Token": "t"}) as c:
     url = f"/api/stats/spent?day={today}&year={today[:4]}"
     assert c.get(url, headers=bob).json() == {"day": {"UZS": 10}, "year": {"UZS": 10}}
     assert c.get(url, headers=DEV_B).json() == {"day": {}, "year": {}}
+
+    # deleting an account removes only that user's data
+    assert c.post("/api/expenses", json=BODY, headers=ann).status_code == 201
+    assert c.put("/api/budgets", json=limits, headers=bob).status_code == 200
+    assert c.post("/api/expenses", json=BODY, headers=DEV_B).status_code == 201
+
+    def rows(table):
+        with db.connect() as conn:
+            return [tuple(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY 1")]
+
+    bob_id = db.find_user("bob")
+    keep = {"expenses": [], "budgets": [], "users": []}
+    ann_id = db.find_user("ann")
+    for table in keep:
+        column = {"expenses": 7, "budgets": 0, "users": 0}[table]
+        keep[table] = [r for r in rows(table) if r[column] != ann_id]
+    assert c.delete("/api/me", headers=DEV_A).status_code == 401
+    assert c.delete("/api/me", headers=ann).json() == {"deleted": True}
+    assert {table: rows(table) for table in keep} == keep
+    assert db.find_user("ann") is None and db.find_user("bob") == bob_id
+    assert count(bob) == 1 and count(DEV_B) == 1
+    assert c.get("/api/expenses", headers=ann).status_code == 401
+    assert c.delete("/api/me", headers=ann).status_code == 200  # a retry is harmless
 print("All checks passed")

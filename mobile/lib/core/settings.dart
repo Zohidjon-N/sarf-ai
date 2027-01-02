@@ -9,6 +9,10 @@ class AppSettings extends ChangeNotifier {
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
+    // Only a brand-new install sees the welcome screen, not someone updating the app.
+    if (!prefs.containsKey('onboarding_seen')) {
+      await prefs.setBool('onboarding_seen', prefs.getKeys().isNotEmpty);
+    }
     if (prefs.getString('deviceId') == null) {
       // Random ID that keeps this install's guest expenses separate from others.
       final random = Random.secure();
@@ -23,6 +27,14 @@ class AppSettings extends ChangeNotifier {
   String? get name => _prefs.getString('name');
   bool get aiConsent => _prefs.getBool('aiConsent') ?? false;
 
+  bool get onboardingSeen => _prefs.getBool('onboarding_seen') ?? false;
+
+  Future<void> markOnboardingSeen() async {
+    await _prefs.setBool('onboarding_seen', true);
+    notifyListeners();
+  }
+
+  Future<void> remove(String key) => _prefs.remove(key);
   String? readString(String key) => _prefs.getString(key);
   Future<void> writeString(String key, String value) => _prefs.setString(key, value);
 
