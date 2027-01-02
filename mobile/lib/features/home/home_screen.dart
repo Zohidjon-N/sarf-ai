@@ -4,17 +4,23 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/api_client.dart';
+import '../../core/budget.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
+import '../../core/privacy.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../models/expense.dart';
+import '../../services/budget_store.dart';
 import '../../services/share_intent.dart';
+import '../budget/budget_bar.dart';
+import '../budget/budget_dialog.dart';
 import '../capture/capture.dart';
 import '../confirm/confirm_screen.dart';
 import '../confirm/expense_dialog.dart';
 import '../settings/settings_screen.dart';
 import 'category_chart.dart';
+import 'month_picker.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.settings});
@@ -26,6 +32,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late final _api = ApiClient(widget.settings);
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  late final _budgetStore = BudgetStore(_api);
+  Budgets _budgets = {};
+  Map<String, dynamic>? _spent; // today and the shown year
+  bool _loaded = false; // stats of the shown month have arrived
   List<Expense> _expenses = [];
   Map<String, dynamic> _stats = {};
   String? _currency, _error;
@@ -48,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _load() async {
     final request = ++_request; // ignore replies for a month we already left
     final month = _month.toIso8601String().substring(0, 7);
+    _loadBudgets(request); // separate, so a failure here never hides the expenses
     try {
       final results = await Future.wait([_api.expenses(month), _api.stats(month)]);
       if (!mounted || request != _request) return;
@@ -55,6 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _expenses = results[0] as List<Expense>;
         _stats = results[1] as Map<String, dynamic>;
         _error = null;
+        _loaded = true;
       });
     } on ApiException catch (e) {
       if (!mounted || request != _request) return;
@@ -62,8 +74,55 @@ class _HomeScreenState extends State<HomeScreen> {
         _expenses = [];
         _stats = {};
         _error = e.key;
+        _loaded = false;
       });
     }
+  }
+
+  DateTime get _today => DateTime.now().toUtc().add(const Duration(hours: 5)); // Tashkent
+
+  Future<void> _loadBudgets(int request) async {
+    final year = _month.year;
+    setState(() {
+      _budgets = _budgetStore.cached();
+      _spent = null;
+    });
+    try {
+      final budgets = await _budgetStore.load();
+      if (!mounted || request != _request) return;
+      setState(() => _budgets = budgets);
+    } on ApiException catch (_) {} // keep the cached limits
+    if (!_budgets.values.any((l) => l.containsKey('daily') || l.containsKey('yearly'))) return;
+    try {
+      final spent = await _api.spent(_today.toIso8601String().substring(0, 10), year);
+      if (mounted && request == _request) setState(() => _spent = spent);
+    } on ApiException catch (_) {} // the bar shows a dash
+  }
+
+  Future<void> _editBudget([String currency = 'UZS']) => _flow(() async {
+    await editBudget(context, _budgetStore, currency);
+    if (mounted) await _load();
+  });
+
+  Widget _budgetBar(String currency) {
+    double? total(String range) =>
+        _spent == null ? null : (_spent![range][currency] as num?)?.toDouble() ?? 0;
+    return BudgetBar(
+      key: ValueKey(currency),
+      currency: currency,
+      limits: _budgets[currency]!,
+      spent: {
+        'daily': total('day'),
+        'monthly': _loaded ? (_stats[currency]?['total'] as num?)?.toDouble() ?? 0 : null,
+        'yearly': total('year'),
+      },
+      captions: {
+        'daily': _today.toIso8601String().substring(0, 10),
+        'monthly': MaterialLocalizations.of(context).formatMonthYear(_month),
+        'yearly': '${_month.year}',
+      },
+      onTap: () => _editBudget(currency),
+    );
   }
 
   void _snack(String key) =>
@@ -155,6 +214,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _parse(Future<List<Expense>> Function() call) async {
+    // Every text, voice, photo and shared submission passes through here.
+    if (!widget.settings.aiConsent) {
+      if (!await askAiConsent(context)) return;
+      await widget.settings.acceptAiConsent();
+    }
     while (mounted) {
       setState(() => _parsing = true);
       try {
@@ -230,12 +294,20 @@ class _HomeScreenState extends State<HomeScreen> {
     await _load();
   });
 
-  void _shift(int months) {
+  void _shift(int months) => _goTo(DateTime(_month.year, _month.month + months));
+
+  Future<void> _pickMonth() => _flow(() async {
+    final month = await showMonthPicker(context, _month);
+    if (month != null && mounted) _goTo(month);
+  });
+
+  void _goTo(DateTime month) {
     setState(() {
-      _month = DateTime(_month.year, _month.month + months);
+      _month = month;
       _expenses = [];
       _stats = {};
       _category = null;
+      _loaded = false;
     });
     _load();
   }
@@ -262,7 +334,12 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
-              Text(MaterialLocalizations.of(context).formatMonthYear(_month), style: title),
+              TextButton.icon(
+                onPressed: _pickMonth,
+                iconAlignment: IconAlignment.end,
+                icon: const Icon(Icons.arrow_drop_down),
+                label: Text(MaterialLocalizations.of(context).formatMonthYear(_month), style: title),
+              ),
               IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right)),
             ],
           ),
@@ -286,6 +363,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text(
                       money(_stats[c]['total'] as num, c),
                       style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                  for (final c in _budgets.keys) _budgetBar(c),
+                  if (_budgets.isEmpty)
+                    TextButton.icon(
+                      onPressed: _editBudget,
+                      icon: const Icon(Icons.savings_outlined),
+                      label: Text(context.t('setLimit')),
                     ),
                 ],
               ),

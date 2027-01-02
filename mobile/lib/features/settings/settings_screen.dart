@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/i18n.dart';
+import '../../core/privacy.dart';
 import '../../core/settings.dart';
+import '../../services/budget_store.dart';
+import '../budget/budget_dialog.dart';
+import 'account_section.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.settings, required this.api});
@@ -43,7 +47,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: widget.settings, builder: (context, _) => _page(context));
+
+  Widget _page(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(context.t('settings'))),
     body: ListView(
       padding: const EdgeInsets.all(16),
@@ -74,6 +81,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 12),
         FilledButton(onPressed: _testing ? null : _test, child: Text(context.t('test'))),
+        const Divider(height: 48),
+        AccountSection(settings: widget.settings, api: widget.api),
+        const Divider(height: 48),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.savings_outlined),
+          title: Text(context.t('limits')),
+          onTap: () => editBudget(context, BudgetStore(widget.api)),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.privacy_tip_outlined),
+          title: Text(context.t('privacyPolicy')),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () => openPrivacyPolicy(context),
+        ),
       ],
     ),
   );

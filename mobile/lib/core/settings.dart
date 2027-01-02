@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -5,7 +7,37 @@ class AppSettings extends ChangeNotifier {
   AppSettings._(this._prefs);
   final SharedPreferences _prefs;
 
-  static Future<AppSettings> load() async => AppSettings._(await SharedPreferences.getInstance());
+  static Future<AppSettings> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString('deviceId') == null) {
+      // Random ID that keeps this install's guest expenses separate from others.
+      final random = Random.secure();
+      final id = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      await prefs.setString('deviceId', id);
+    }
+    return AppSettings._(prefs);
+  }
+
+  String get deviceId => _prefs.getString('deviceId')!;
+  String? get email => _prefs.getString('email'); // null while signed out
+  String? get name => _prefs.getString('name');
+  bool get aiConsent => _prefs.getBool('aiConsent') ?? false;
+
+  String? readString(String key) => _prefs.getString(key);
+  Future<void> writeString(String key, String value) => _prefs.setString(key, value);
+
+  Future<void> acceptAiConsent() => _prefs.setBool('aiConsent', true);
+
+  Future<void> setAccount(String? email, String? name) async {
+    if (email == null) {
+      await _prefs.remove('email');
+      await _prefs.remove('name');
+    } else {
+      await _prefs.setString('email', email);
+      await _prefs.setString('name', name ?? email);
+    }
+    notifyListeners();
+  }
 
   String get language => _prefs.getString('language') ?? 'uz';
   // Works on a USB phone or emulator after: adb reverse tcp:8000 tcp:8000

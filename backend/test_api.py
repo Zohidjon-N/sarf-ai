@@ -2,7 +2,7 @@
 import os
 import tempfile
 
-os.environ.update(DB_PATH=os.path.join(tempfile.mkdtemp(), "t.db"), APP_TOKEN="t")
+os.environ.update(DB_PATH=os.path.join(tempfile.mkdtemp(), "t.db"), APP_TOKEN="t", GOOGLE_CLIENT_ID="")
 
 from fastapi.testclient import TestClient
 
@@ -26,4 +26,69 @@ with TestClient(app, headers={"X-App-Token": "t"}) as c:
     assert c.post("/api/parse-image", files={"file": ("a.jpg", b"x")}).status_code == 200
     assert c.post("/api/parse-voice", files={"file": ("a.txt", b"x")}).status_code == 415
     assert c.delete(url).status_code == 204 and c.delete(url).status_code == 404
+
+# --- ownership ---
+import sqlite3
+
+import auth
+import database as db
+
+DEV_A, DEV_B = {"X-Device-Id": "a" * 32}, {"X-Device-Id": "b" * 32}
+BODY = {"expenses": [{"amount": 10, "category": "Boshqa"}]}
+
+
+def verify(token, request, audience):
+    if token not in ("ann", "bob"):
+        raise ValueError("bad token")
+    return {"sub": token, "email": f"{token}@x.uz", "name": token}
+
+
+auth.id_token.verify_oauth2_token = verify
+bearer = lambda who: {"Authorization": f"Bearer {who}"}
+
+# a v0.1 database is upgraded, and its rows go to the first install
+os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "old.db")
+old = sqlite3.connect(os.environ["DB_PATH"])
+old.execute("""CREATE TABLE expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, amount INTEGER NOT NULL,
+    currency TEXT NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', source TEXT NOT NULL,
+    created_at TEXT NOT NULL)""")
+old.execute("INSERT INTO expenses VALUES (1,500,'UZS','Boshqa','','text',?)", (db.now_iso(),))
+old.commit()
+old.close()
+
+with TestClient(app, headers={"X-App-Token": "t"}) as c:
+    count = lambda h: len(c.get("/api/expenses", headers=h).json())
+    assert count(DEV_A) == 1 and count(DEV_B) == 0
+    # guest-only server ignores a bearer token
+    assert count({**DEV_A, **bearer("junk")}) == 1
+    assert c.get("/api/me", headers=bearer("ann")).json() == {"auth_enabled": False, "user": None}
+
+    os.environ["GOOGLE_CLIENT_ID"] = "test-client"
+    ann, bob = {**DEV_A, **bearer("ann")}, bearer("bob")
+    assert c.get("/api/expenses", headers=bearer("junk")).status_code == 401
+    assert count(ann) == 0
+    assert c.post("/api/account/claim", headers=DEV_A).status_code == 401
+    assert c.post("/api/account/claim", headers=ann).json() == {"moved": 1}
+    assert count(ann) == 1 and count(DEV_A) == 0
+    url = "/api/expenses/1"
+    for other in (bob, DEV_A, DEV_B):
+        assert c.put(url, json={"amount": 9}, headers=other).status_code == 404
+        assert c.delete(url, headers=other).status_code == 404
+        assert c.get("/api/stats/monthly", headers=other).json()["currencies"] == {}
+    assert c.post("/api/expenses", json=BODY, headers=bob).status_code == 201
+    assert count(bob) == 1 and count(ann) == 1
+    assert c.delete(url, headers=ann).status_code == 204
+    # budgets belong to accounts only
+    limits = {"budgets": {"UZS": {"monthly": 5000000}}}
+    assert c.put("/api/budgets", json=limits, headers=DEV_A).status_code == 401
+    assert c.get("/api/budgets", headers=ann).json() == {"budgets": None}
+    assert c.put("/api/budgets", json=limits, headers=ann).status_code == 200
+    assert c.get("/api/budgets", headers=ann).json() == limits
+    assert c.get("/api/budgets", headers=bob).json() == {"budgets": None}
+    bad = {"budgets": {"UZS": {"daily": -1}}}
+    assert c.put("/api/budgets", json=bad, headers=ann).status_code == 422
+    today = db.now_iso()[:10]
+    url = f"/api/stats/spent?day={today}&year={today[:4]}"
+    assert c.get(url, headers=bob).json() == {"day": {"UZS": 10}, "year": {"UZS": 10}}
+    assert c.get(url, headers=DEV_B).json() == {"day": {}, "year": {}}
 print("All checks passed")

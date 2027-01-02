@@ -1,8 +1,11 @@
 /// 1234567.5 -> "1 234 567.50"
-String money(num value, String currency) {
+String money(num value, String currency) => '${amountText(value)} $currency';
+
+/// The same without the currency.
+String amountText(num value) {
   final parts = value.toStringAsFixed(value == value.roundToDouble() ? 0 : 2).split('.');
   final whole = parts[0].replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]} ');
-  return '${[whole, ...parts.skip(1)].join('.')} $currency';
+  return [whole, ...parts.skip(1)].join('.');
 }
 
 /// Accepts "45 000", "45,000", "12,5". Returns null if not a positive number.

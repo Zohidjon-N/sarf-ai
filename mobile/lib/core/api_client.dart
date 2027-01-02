@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/expense.dart';
+import '../services/account.dart';
+import 'budget.dart';
 import 'settings.dart';
 
 /// [key] is an i18n key.
@@ -13,21 +15,31 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  ApiClient(this.settings);
+  ApiClient(this.settings) : account = AccountService(settings);
   final AppSettings settings;
+  final AccountService account;
 
-  Future<dynamic> _send(http.BaseRequest Function(Uri Function(String) url) build) async {
+  Future<dynamic> _send(
+    http.BaseRequest Function(Uri Function(String) url) build, {
+    bool signingIn = false,
+  }) async {
     final client = http.Client();
     try {
       final request = build((path) => Uri.parse('${settings.apiUrl}/api$path'));
       if (settings.token.isNotEmpty) request.headers['X-App-Token'] = settings.token;
+      request.headers['X-Device-Id'] = settings.deviceId;
+      if (signingIn || settings.email != null) {
+        final token = await account.idToken();
+        if (token == null) throw ApiException('errSession');
+        request.headers['Authorization'] = 'Bearer $token';
+      }
       final response = await client
           .send(request)
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 90));
       if (response.statusCode >= 300) {
         throw ApiException(switch (response.statusCode) {
-          401 => 'errAuth',
+          401 => response.body.contains('Google') ? 'errSession' : 'errAuth',
           502 => 'errAi',
           _ => 'errServer',
         });
@@ -81,4 +93,23 @@ class ApiClient {
   Future<Map<String, dynamic>> stats(String month) async =>
       (await _send((u) => _json('GET', u('/stats/monthly?month=$month'))))['currencies']
           as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> me() async =>
+      await _send((u) => _json('GET', u('/me')), signingIn: true) as Map<String, dynamic>;
+
+  /// Moves this device's guest expenses into the signed-in account.
+  Future<void> claim() => _send((u) => _json('POST', u('/account/claim')));
+
+  /// Null if this account has never saved limits.
+  Future<Budgets?> budgets() async {
+    final data = (await _send((u) => _json('GET', u('/budgets'))))['budgets'] as Map<String, dynamic>?;
+    return data == null ? null : budgetsFromJson(data);
+  }
+
+  Future<void> saveBudgets(Budgets budgets) =>
+      _send((u) => _json('PUT', u('/budgets'), {'budgets': budgets}));
+
+  /// {"day": {currency: total}, "year": {currency: total}}
+  Future<Map<String, dynamic>> spent(String day, int year) async =>
+      await _send((u) => _json('GET', u('/stats/spent?day=$day&year=$year'))) as Map<String, dynamic>;
 }

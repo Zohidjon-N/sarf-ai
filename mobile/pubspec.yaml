@@ -1,7 +1,7 @@
 name: sarf_ai
 description: Privacy-first expense tracker for Uzbekistan.
 publish_to: none
-version: 0.1.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -11,10 +11,21 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  google_sign_in: ^7.2.0
+  url_launcher: ^6.3.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  min_sdk_android: 24
+  image_path: assets/icon/app_icon.png
+  adaptive_icon_background: "#0E473D"
+  adaptive_icon_foreground: assets/icon/app_icon.png
 
 flutter:
   uses-material-design: true

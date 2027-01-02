@@ -13,6 +13,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 import ai_service
 import database as db
+from auth import Owner, auth_enabled, current_owner
 
 load_dotenv()
 MAX_BYTES = 10 * 1024 * 1024
@@ -35,7 +36,7 @@ def check_token(x_app_token: str = Header(default="")):
         raise HTTPException(401, "Invalid app token")
 
 
-app = FastAPI(title="Sarf AI", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Sarf AI", version="1.1.0", lifespan=lifespan)
 api = APIRouter(prefix="/api", dependencies=[Depends(check_token)])
 
 
@@ -104,39 +105,87 @@ def parse_image(file: UploadFile = File(...)):
 
 
 @api.post("/expenses", status_code=201)
-def create_expenses(body: ExpenseBatch):
+def create_expenses(body: ExpenseBatch, owner: Owner = Depends(current_owner)):
     items = [e.model_dump() for e in body.expenses]
     for i in items:
         i["created_at"] = to_local(i["created_at"]) if i["created_at"] else None
-    return db.add_expenses(items)
+    return db.add_expenses(owner, items)
 
 
 @api.get("/expenses")
 def get_expenses(month: Optional[str] = Query(None, pattern=MONTH),
-                 limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
-    return db.list_expenses(month, limit, offset)
+                 limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                 owner: Owner = Depends(current_owner)):
+    return db.list_expenses(owner, month, limit, offset)
 
 
 @api.put("/expenses/{expense_id}")
-def edit_expense(expense_id: int, body: ExpensePatch):
+def edit_expense(expense_id: int, body: ExpensePatch, owner: Owner = Depends(current_owner)):
     fields = body.model_dump(exclude_unset=True)
     if "created_at" in fields:
         fields["created_at"] = to_local(fields["created_at"])
-    row = db.update_expense(expense_id, fields)
+    row = db.update_expense(owner, expense_id, fields)
     if not row:
         raise HTTPException(404, "Expense not found")
     return row
 
 
 @api.delete("/expenses/{expense_id}", status_code=204)
-def remove_expense(expense_id: int):
-    if not db.delete_expense(expense_id):
+def remove_expense(expense_id: int, owner: Owner = Depends(current_owner)):
+    if not db.delete_expense(owner, expense_id):
         raise HTTPException(404, "Expense not found")
 
 
 @api.get("/stats/monthly")
-def stats(month: Optional[str] = Query(None, pattern=MONTH)):
-    return db.monthly_stats(month or db.now_iso()[:7])
+def stats(month: Optional[str] = Query(None, pattern=MONTH), owner: Owner = Depends(current_owner)):
+    return db.monthly_stats(owner, month or db.now_iso()[:7])
+
+
+class BudgetLimits(BaseModel):
+    daily: Optional[float] = Field(None, ge=0.01, lt=1e12)
+    monthly: Optional[float] = Field(None, ge=0.01, lt=1e12)
+    yearly: Optional[float] = Field(None, ge=0.01, lt=1e12)
+
+
+class BudgetsIn(BaseModel):
+    budgets: dict[ai_service.Currency, BudgetLimits]
+
+
+def signed_in(owner: Owner = Depends(current_owner)) -> Owner:
+    if owner.user_id is None:
+        raise HTTPException(401, "Invalid Google token")
+    return owner
+
+
+@api.get("/budgets")
+def get_budgets(owner: Owner = Depends(signed_in)):
+    return {"budgets": db.get_budgets(owner.user_id)}
+
+
+@api.put("/budgets")
+def put_budgets(body: BudgetsIn, owner: Owner = Depends(signed_in)):
+    data = body.model_dump(exclude_none=True)["budgets"]
+    db.save_budgets(owner.user_id, data)
+    return {"budgets": data}
+
+
+@api.get("/stats/spent")
+def spent(day: str = Query(pattern=r"^20\d\d-\d\d-\d\d$"), year: int = Query(ge=2000, le=2099),
+          owner: Owner = Depends(current_owner)):
+    return db.spent(owner, day, str(year))
+
+
+@api.get("/me")
+def me(owner: Owner = Depends(current_owner)):
+    user = {"email": owner.email, "name": owner.name} if owner.user_id is not None else None
+    return {"auth_enabled": auth_enabled(), "user": user}
+
+
+@api.post("/account/claim")
+def claim(owner: Owner = Depends(current_owner)):
+    if owner.user_id is None:
+        raise HTTPException(401, "Invalid Google token")
+    return {"moved": db.claim_guest(owner.user_id, owner.guest_id) if owner.guest_id else 0}
 
 
 app.include_router(api)
