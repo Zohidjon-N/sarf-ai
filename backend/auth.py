@@ -1,4 +1,5 @@
 """Who owns a request: a signed-in Google user, or a guest identified by a random per-install ID."""
+import logging
 import os
 import re
 from typing import NamedTuple, Optional
@@ -10,6 +11,8 @@ from google.oauth2 import id_token
 
 import database as db
 
+log = logging.getLogger("uvicorn.error")
+
 
 class Owner(NamedTuple):
     user_id: Optional[int]
@@ -18,8 +21,13 @@ class Owner(NamedTuple):
     name: str = ""
 
 
+def client_id() -> str:
+    # Secrets pasted into a hosting dashboard often carry spaces, newlines or quotes.
+    return os.getenv("GOOGLE_CLIENT_ID", "").strip().strip("\"'").strip()
+
+
 def auth_enabled() -> bool:
-    return bool(os.getenv("GOOGLE_CLIENT_ID"))
+    return bool(client_id())
 
 
 def current_owner(authorization: str = Header(""), x_device_id: str = Header("")) -> Owner:
@@ -41,10 +49,15 @@ def _owner(authorization: str, x_device_id: str, register: bool) -> Owner:
             raise HTTPException(401, "Invalid Google token")
         try:
             # Checks signature, expiry, issuer and audience.
-            claims = id_token.verify_oauth2_token(token, google_requests.Request(), os.getenv("GOOGLE_CLIENT_ID"))
+            claims = id_token.verify_oauth2_token(
+                token, google_requests.Request(), client_id(), clock_skew_in_seconds=10)
         except google_errors.TransportError:
             raise HTTPException(503, "Cannot reach Google to verify the sign-in")
-        except (ValueError, google_errors.GoogleAuthError):
+        except (ValueError, google_errors.GoogleAuthError) as error:
+            # Say why, without ever logging the token (some parse errors quote it).
+            reason = str(error)
+            safe = reason.startswith(("Token ", "Could not verify", "Wrong issuer"))
+            log.warning("Google sign-in rejected: %s", reason if safe else type(error).__name__)
             # Never fall back to guest here: data would be saved in the wrong place.
             raise HTTPException(401, "Invalid Google token")
         email, name = claims.get("email", ""), claims.get("name", "")

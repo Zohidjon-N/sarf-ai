@@ -39,10 +39,12 @@ jobs:
         working-directory: mobile
         env:
           GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+          APP_TOKEN: ${{ secrets.APP_TOKEN }}
         run: |
+          if [ -z "$APP_TOKEN" ]; then echo "::error::Add the APP_TOKEN repository secret"; exit 1; fi
           chmod +x setup.sh
           ./setup.sh
-          flutter build apk --debug --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID"
+          flutter build apk --debug --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" --dart-define=APP_TOKEN="$APP_TOKEN"
 
       - name: Show the APK signing SHA-1
         run: |

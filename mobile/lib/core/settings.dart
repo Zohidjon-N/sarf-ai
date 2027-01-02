@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'config.dart';
+
 class AppSettings extends ChangeNotifier {
   AppSettings._(this._prefs);
   final SharedPreferences _prefs;
@@ -19,6 +21,9 @@ class AppSettings extends ChangeNotifier {
       final id = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       await prefs.setString('deviceId', id);
     }
+    // Older versions let users type these; drop the stored values.
+    await prefs.remove('apiUrl');
+    await prefs.remove('token');
     return AppSettings._(prefs);
   }
 
@@ -52,18 +57,11 @@ class AppSettings extends ChangeNotifier {
   }
 
   String get language => _prefs.getString('language') ?? 'uz';
-  // Works on a USB phone or emulator after: adb reverse tcp:8000 tcp:8000
-  String get apiUrl => _prefs.getString('apiUrl') ?? 'https://nojdihoz-sarf-ai.hf.space';
-  String get token => _prefs.getString('token') ?? 'Zohidjon27@uzcoer';
+  String get apiUrl => AppConfig.apiUrl;
+  String get token => AppConfig.appToken;
 
   Future<void> setLanguage(String value) async {
     await _prefs.setString('language', value);
-    notifyListeners();
-  }
-
-  Future<void> setServer(String url, String token) async {
-    await _prefs.setString('apiUrl', url.trim().replaceAll(RegExp(r'/+$'), ''));
-    await _prefs.setString('token', token.trim());
     notifyListeners();
   }
 }

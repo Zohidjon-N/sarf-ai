@@ -37,7 +37,7 @@ DEV_A, DEV_B = {"X-Device-Id": "a" * 32}, {"X-Device-Id": "b" * 32}
 BODY = {"expenses": [{"amount": 10, "category": "Boshqa"}]}
 
 
-def verify(token, request, audience):
+def verify(token, request, audience, clock_skew_in_seconds=0):
     if token not in ("ann", "bob"):
         raise ValueError("bad token")
     return {"sub": token, "email": f"{token}@x.uz", "name": token}
